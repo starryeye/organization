@@ -16,10 +16,15 @@ import org.springframework.ldap.support.LdapEncoder;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /**
  * 두 전략이 같이 쓰는 한 사람 읽기(설계 2026-11-28 V3·§5.2). 전략이 베이스·필터·요청 속성·매퍼를 넘기고, 여기서는 식별 속성을 AND 로 더해
  * 읽은 뒤 고르고 판정한다. 매퍼는 전략의 것을 그대로 쓴다 — 정기 읽기와 판정이 갈리지 않게 하려는 것이다.
+ *
+ * <p>현재상태의 DN 은 id 검색이 <b>활성을 고르지 못했을 때</b> 다시 읽고, 거기서 고른 것을 id 검색의 것과 합쳐 판정한다(F4). 정규화가 서로 다른 두
+ * uid(예: {@code c d} 와 {@code c_d})를 같은 id 로 만들면 id 검색은 막힌 쪽만 찾을 수 있는데, 정기 읽기는 활성인 쪽을 그 id 로 보므로 활성인 사람을
+ * 거두면 안 된다. 합치는 까닭: DN 의 엔트리가 없어도(결과 32 — 막힌 사람을 옮긴 직후) id 검색이 찾은 막힘을 잃어 "없음" 이 되면 안 된다.
  */
 final class SingleAccountRead {
 
@@ -64,7 +69,9 @@ final class SingleAccountRead {
             // 참조(referral)는 따라가지 않는다 — 정기 읽기가 건너뛰는 부분과 같다. 엔트리가 0개여도 그대로 DN 다시 읽기로 간다
             고른것 = 고른다(검색한다(template, 쿼리, 매퍼).엔트리, employeeId);
         }
-        if (고른것.isEmpty() && 아래인가(externalId, 절대_검색베이스)) {
+        // id 검색이 활성을 못 골랐으면 현재상태의 DN 도 읽어 함께 판정한다(F4) — 정규화 충돌에서 id 검색은 막힌 엔트리만 찾고 활성은 DN 쪽에만 있을 수 있다.
+        // 활성을 찾았으면 DN 은 읽지 않는다(판정이 이미 ACTIVE 다)
+        if (고른것.stream().noneMatch(Candidate::active) && 아래인가(externalId, 절대_검색베이스)) {
             LdapQuery 쿼리 = LdapQueryBuilder.query()
                     .base(LdapDns.상대로(externalId, baseDn))
                     .searchScope(SearchScope.OBJECT)
@@ -77,10 +84,11 @@ final class SingleAccountRead {
                     throw new DirectoryDataException("직원 DN 을 다시 읽는 검색이 엔트리 없이 referral 만 받았다 — 그 엔트리는 다른 서버에 있어 "
                             + "없음으로 판정하지 않는다. 직원 검색 베이스가 이 DC 의 이름 공간 안인지 확인하라");
                 }
-                고른것 = 고른다(결과.엔트리, employeeId);
+                // DN 이 이제 다른 사람의 것일 수 있다 — id 가 정확히 같은 것만 id 검색의 것에 합친다
+                고른것 = Stream.concat(고른것.stream(), 고른다(결과.엔트리, employeeId).stream()).toList();
             } catch (NameNotFoundException e) {
-                // 그 DN 의 엔트리가 없다(결과 32) — 엔트리를 지운 퇴사자가 늘 이 길을 탄다. 고른 것이 없다
-                고른것 = List.of();
+                // 그 DN 의 엔트리가 없다(결과 32) — 엔트리를 지운 퇴사자가 늘 이 길을 탄다. DN 에서 더할 것이 없을 뿐 id 검색이 고른 것은 그대로 둔다
+                // (막힌 사람을 옮긴 직후엔 DN 이 옛 자리다)
             }
         }
         if (고른것.isEmpty()) {

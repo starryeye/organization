@@ -63,6 +63,20 @@ class ReadAccountReferralTest extends EmbeddedLdapSupport {
                 objectClass: organizationalUnit
                 ou: company
 
+                dn: uid=blk,ou=people,dc=example,dc=com
+                objectClass: inetOrgPerson
+                uid: blk
+                cn: blk
+                sn: blk
+                pwdAccountLockedTime: 000001010000Z
+
+                dn: uid=blk,ou=company,dc=example,dc=com
+                objectClass: inetOrgPerson
+                uid: blk
+                cn: blk
+                sn: blk
+                pwdAccountLockedTime: 000001010000Z
+
                 dn: uid=other,ou=people,dc=example,dc=com
                 objectClass: inetOrgPerson
                 uid: other
@@ -204,5 +218,65 @@ class ReadAccountReferralTest extends EmbeddedLdapSupport {
         // then
         assertThat(상태).isEqualTo(AccountState.ACTIVE);
         로그에_직원_값이_없다();
+    }
+
+    @Test
+    @DisplayName("groupOfNames — 막힌 사람의 DN 다시 읽기가 엔트리 없이 참조만 받으면 막힘으로 닫지 않고 데이터 오류다")
+    // 깨뜨릴 변경: DN 다시 읽기의 조건을 "id 검색이 아무것도 못 골랐을 때" 로 되돌리면 DN 을 읽지 않아 BLOCKED 가 돼 예외가 나지 않는다
+    void groupOfNames_막힌_사람의_DN_읽기가_참조만_받으면_데이터_오류다() {
+        // given
+        DN읽기에_참조.set(true);
+        var strategy = new GroupOfNamesStrategy(설정(), 고정시계);
+        String dn = "uid=blk,ou=people," + BASE_DN;
+
+        // when, then
+        assertThatThrownBy(() -> strategy.readAccount(ldapTemplate, "blk", dn))
+                .isExactlyInstanceOf(DirectoryDataException.class)
+                .hasMessageContaining("referral");
+    }
+
+    @Test
+    @DisplayName("groupOfNames — id 검색이 활성을 찾으면 DN 을 읽지 않는다(읽었다면 참조로 데이터 오류다)")
+    // 깨뜨릴 변경: id 검색이 활성을 골랐어도 늘 DN 을 읽으면 참조 때문에 DirectoryDataException 이 난다
+    void groupOfNames_활성을_찾으면_DN_을_읽지_않는다() {
+        // given
+        DN읽기에_참조.set(true);
+        var strategy = new GroupOfNamesStrategy(설정(), 고정시계);
+
+        // when
+        var 상태 = strategy.readAccount(ldapTemplate, "other", "uid=other,ou=people," + BASE_DN);
+
+        // then
+        assertThat(상태).isEqualTo(AccountState.ACTIVE);
+    }
+
+    @Test
+    @DisplayName("DIT — 막힌 사람의 DN 다시 읽기가 엔트리 없이 참조만 받으면 막힘으로 닫지 않고 데이터 오류다")
+    // 깨뜨릴 변경: DN 다시 읽기의 조건을 "id 검색이 아무것도 못 골랐을 때" 로 되돌리면 DN 을 읽지 않아 BLOCKED 가 돼 예외가 나지 않는다
+    void DIT_막힌_사람의_DN_읽기가_참조만_받으면_데이터_오류다() {
+        // given
+        DN읽기에_참조.set(true);
+        var strategy = new DitStrategy(설정(), 고정시계);
+        String dn = "uid=blk,ou=company," + BASE_DN;
+
+        // when, then
+        assertThatThrownBy(() -> strategy.readAccount(ldapTemplate, "blk", dn))
+                .isExactlyInstanceOf(DirectoryDataException.class)
+                .hasMessageContaining("referral");
+    }
+
+    @Test
+    @DisplayName("DIT — id 검색이 활성을 찾으면 DN 을 읽지 않는다(읽었다면 참조로 데이터 오류다)")
+    // 깨뜨릴 변경: id 검색이 활성을 골랐어도 늘 DN 을 읽으면 참조 때문에 DirectoryDataException 이 난다
+    void DIT_활성을_찾으면_DN_을_읽지_않는다() {
+        // given
+        DN읽기에_참조.set(true);
+        var strategy = new DitStrategy(설정(), 고정시계);
+
+        // when
+        var 상태 = strategy.readAccount(ldapTemplate, "other", "uid=other,ou=company," + BASE_DN);
+
+        // then
+        assertThat(상태).isEqualTo(AccountState.ACTIVE);
     }
 }

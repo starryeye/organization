@@ -58,6 +58,19 @@ class GroupOfNamesReadAccountTest extends EmbeddedLdapSupport {
                 sn: lee
                 pwdAccountLockedTime: 000001010000Z
 
+                dn: uid=c d,ou=people,dc=example,dc=com
+                objectClass: inetOrgPerson
+                uid: c d
+                cn: c d
+                sn: c d
+
+                dn: uid=c_d,ou=people,dc=example,dc=com
+                objectClass: inetOrgPerson
+                uid: c_d
+                cn: c_d
+                sn: c_d
+                pwdAccountLockedTime: 000001010000Z
+
                 dn: uid=dup,ou=a,ou=people,dc=example,dc=com
                 objectClass: inetOrgPerson
                 uid: dup
@@ -255,5 +268,47 @@ class GroupOfNamesReadAccountTest extends EmbeddedLdapSupport {
         // when, then
         assertThatThrownBy(() -> strategy.readAccount(ldapTemplate, "kim", dn("kim")))
                 .isInstanceOf(NameNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("정규화 충돌 — id 검색은 막힌 엔트리만 찾아도 현재상태의 DN 이 활성 엔트리면 ACTIVE 다")
+    // 깨뜨릴 변경: DN 다시 읽기의 조건을 "id 검색이 아무것도 못 골랐을 때" 로 되돌리면 막힌 c_d 만 보여 BLOCKED 가 된다(활성인 사람을 거둔다)
+    void 정규화_충돌이면_현재상태의_활성_엔트리를_보아_ACTIVE() {
+        // given
+        var strategy = new GroupOfNamesStrategy(설정(), 고정시계);
+
+        // when
+        var 상태 = strategy.readAccount(ldapTemplate, "c_d", dn("c d"));
+
+        // then
+        assertThat(상태).isEqualTo(AccountState.ACTIVE);
+    }
+
+    @Test
+    @DisplayName("막힌 엔트리를 옮겨 현재상태의 DN 이 없어도(32) id 검색이 찾은 막힘이 그대로 BLOCKED 다")
+    // 깨뜨릴 변경: DN 다시 읽기의 NameNotFoundException 에서 고른 것을 List.of() 로 덮으면 BLOCKED 가 ABSENT 가 된다
+    void 막힌_엔트리를_옮겨_DN_이_없어도_BLOCKED() {
+        // given
+        var strategy = new GroupOfNamesStrategy(설정(), 고정시계);
+
+        // when
+        var 상태 = strategy.readAccount(ldapTemplate, "lee", dn("moved"));
+
+        // then
+        assertThat(상태).isEqualTo(AccountState.BLOCKED);
+    }
+
+    @Test
+    @DisplayName("현재상태의 DN 이 다른 사람의 엔트리면 그 사람이 활성이어도 id 검색의 막힘이 그대로 BLOCKED 다")
+    // 깨뜨릴 변경: DN 다시 읽기의 결과에서 id 일치 선택(고른다)을 빼면 kim 의 활성이 끼어 ACTIVE 가 된다
+    void DN_이_다른_사람의_것이면_id_검색의_막힘이_그대로다() {
+        // given
+        var strategy = new GroupOfNamesStrategy(설정(), 고정시계);
+
+        // when
+        var 상태 = strategy.readAccount(ldapTemplate, "lee", dn("kim"));
+
+        // then
+        assertThat(상태).isEqualTo(AccountState.BLOCKED);
     }
 }
