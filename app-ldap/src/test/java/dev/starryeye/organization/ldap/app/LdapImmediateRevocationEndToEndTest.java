@@ -1,5 +1,10 @@
 package dev.starryeye.organization.ldap.app;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
+import ch.qos.logback.core.read.ListAppender;
 import com.unboundid.ldap.listener.InMemoryDirectoryServer;
 import com.unboundid.ldap.listener.InMemoryDirectoryServerConfig;
 import com.unboundid.ldap.listener.interceptor.InMemoryInterceptedSearchRequest;
@@ -11,10 +16,6 @@ import com.unboundid.ldap.sdk.ModificationType;
 import com.unboundid.ldap.sdk.ResultCode;
 import com.unboundid.ldap.sdk.SearchScope;
 import com.unboundid.ldif.LDIFReader;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.classic.spi.ThrowableProxyUtil;
-import ch.qos.logback.core.read.ListAppender;
 import dev.openfga.sdk.api.client.model.ClientCheckRequest;
 import dev.starryeye.organization.admin.SyncRunResponse;
 import dev.starryeye.organization.admin.fixture.SyncJobClient;
@@ -248,19 +249,19 @@ class LdapImmediateRevocationEndToEndTest {
                     .jsonPath("$.detail").isEqualTo("디렉터리에서 직원을 읽지 못했습니다 — 서버 로그를 확인하세요");
 
             List<ILoggingEvent> 줄들 = List.copyOf(로그.list).stream()
-                    .filter(event -> event.getLevel().isGreaterOrEqual(ch.qos.logback.classic.Level.INFO))
+                    .filter(event -> event.getLevel().isGreaterOrEqual(Level.INFO))
                     .toList();
+            for (ILoggingEvent event : 줄들) {
+                String 본문 = event.getFormattedMessage() + (event.getThrowableProxy() == null ? ""
+                        : ThrowableProxyUtil.asString(event.getThrowableProxy()));
+                assertThat(본문).as("INFO 이상의 줄에 직원 DN 이 없다").doesNotContain("uid=park");
+            }
             List<ILoggingEvent> 읽기_실패 = 줄들.stream()
                     .filter(event -> event.getFormattedMessage().equals("즉시 회수의 디렉터리 읽기가 실패했다"))
                     .toList();
             assertThat(읽기_실패).as("읽기 실패 로그는 한 줄").hasSize(1);
             assertThat(ThrowableProxyUtil.asString(읽기_실패.get(0).getThrowableProxy()))
                     .contains("NoPermissionException (LDAP 결과 코드 50)");
-            for (ILoggingEvent event : 줄들) {
-                String 본문 = event.getFormattedMessage() + (event.getThrowableProxy() == null ? ""
-                        : ThrowableProxyUtil.asString(event.getThrowableProxy()));
-                assertThat(본문).as("INFO 이상의 줄에 직원 DN 이 없다").doesNotContain("uid=park");
-            }
         } finally {
             PARK_DN_읽기_거절.set(false);
             루트.detachAppender(로그);
