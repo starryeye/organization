@@ -14,6 +14,7 @@ import dev.starryeye.organization.core.model.TupleFailure;
 import dev.starryeye.organization.core.model.TupleWriteResult;
 import dev.starryeye.organization.core.port.DirectoryAccountSource;
 import dev.starryeye.organization.core.port.DirectoryAccountSource.AccountState;
+import dev.starryeye.organization.core.port.DirectoryReadException;
 import dev.starryeye.organization.core.port.DirectoryStateRepository;
 import dev.starryeye.organization.core.port.MutationLock;
 import dev.starryeye.organization.core.port.RelationTupleChecker;
@@ -79,7 +80,8 @@ public class ImmediateRevocationUseCase {
     public Mono<SyncRun> start(String employeeId, Consumer<SyncRun> onFinished) {
         return Mono.defer(() -> state.findUser(employeeId)
                 .switchIfEmpty(Mono.error(UnknownEmployeeException::new))
-                .flatMap(user -> accounts.accountState(employeeId, user.externalId()))
+                .flatMap(user -> accounts.accountState(employeeId, user.externalId())
+                        .switchIfEmpty(Mono.error(() -> new DirectoryReadException("디렉터리가 계정 상태를 답하지 않았습니다", null))))
                 .flatMap(account -> account == AccountState.ACTIVE
                         ? Mono.<SyncRun>error(new StillActiveInDirectoryException())
                         : 띄운다(employeeId, account == AccountState.BLOCKED ? 막힘 : 없음, onFinished)));

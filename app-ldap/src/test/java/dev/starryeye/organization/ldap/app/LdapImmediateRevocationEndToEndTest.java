@@ -2,9 +2,19 @@ package dev.starryeye.organization.ldap.app;
 
 import com.unboundid.ldap.listener.InMemoryDirectoryServer;
 import com.unboundid.ldap.listener.InMemoryDirectoryServerConfig;
+import com.unboundid.ldap.listener.interceptor.InMemoryInterceptedSearchRequest;
+import com.unboundid.ldap.listener.interceptor.InMemoryOperationInterceptor;
+import com.unboundid.ldap.sdk.DN;
+import com.unboundid.ldap.sdk.LDAPException;
 import com.unboundid.ldap.sdk.Modification;
 import com.unboundid.ldap.sdk.ModificationType;
+import com.unboundid.ldap.sdk.ResultCode;
+import com.unboundid.ldap.sdk.SearchScope;
 import com.unboundid.ldif.LDIFReader;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
+import ch.qos.logback.core.read.ListAppender;
 import dev.openfga.sdk.api.client.model.ClientCheckRequest;
 import dev.starryeye.organization.admin.SyncRunResponse;
 import dev.starryeye.organization.admin.fixture.SyncJobClient;
@@ -16,6 +26,7 @@ import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -30,6 +41,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -50,6 +63,9 @@ class LdapImmediateRevocationEndToEndTest {
     static final GenericContainer<?> DYNAMODB = Containers.dynamoDb();
 
     static InMemoryDirectoryServer LDAP;
+
+    /** 서 있는 동안 park 엔트리를 BASE 범위로 읽는 검색을 결과 50 으로 거절한다 — id 검색(서브트리)은 건드리지 않는다. */
+    static final AtomicBoolean PARK_DN_읽기_거절 = new AtomicBoolean();
 
     static final String LDIF = """
             dn: dc=example,dc=com
@@ -101,6 +117,17 @@ class LdapImmediateRevocationEndToEndTest {
         config.addAdditionalBindCredentials("cn=admin,dc=example,dc=com", "adminpassword");
         config.setListenerConfigs(EmbeddedLdapListener.리스너("immediate-revocation"));
         config.setSchema(null);
+        config.addInMemoryOperationInterceptor(new InMemoryOperationInterceptor() {
+            @Override
+            public void processSearchRequest(InMemoryInterceptedSearchRequest request) throws LDAPException {
+                if (PARK_DN_읽기_거절.get()
+                        && request.getRequest().getScope() == SearchScope.BASE
+                        && new DN(request.getRequest().getBaseDN())
+                        .equals(new DN("uid=park,ou=people,dc=example,dc=com"))) {
+                    throw new LDAPException(ResultCode.INSUFFICIENT_ACCESS_RIGHTS);
+                }
+            }
+        });
         LDAP = new InMemoryDirectoryServer(config);
         LDAP.importFromLDIF(true, new LDIFReader(
                 new ByteArrayInputStream(LDIF.getBytes(StandardCharsets.UTF_8))));
@@ -198,5 +225,66 @@ class LdapImmediateRevocationEndToEndTest {
                 .expectBody()
                 .jsonPath("$.detail").isEqualTo("디렉터리에서 활성인 직원은 거두지 않습니다 — 디렉터리에서 먼저 막으세요");
         assertThat(check("user:park", "member", "group:DEV001")).isTrue();
+    }
+
+    @Test
+    @Order(5)
+    @DisplayName("엔트리를 지운 퇴사자의 DN 읽기가 거절되면 500 이고 INFO 이상 어느 로그에도 DN 이 없다")
+    void 지운_퇴사자의_DN_읽기가_거절되면_500이고_로그에_DN_이_없다() throws Exception {
+        // 깨뜨릴 변경: LdapDirectoryAccountSource 가 요약 대신 원래 예외를 원인으로 달면 예외 본문에 uid=park 이 실려 로그 검사가 실패한다
+        // given — park 엔트리를 지우고, 그 DN 을 BASE 로 읽는 검색을 거절하게 한다
+        LDAP.delete("uid=park,ou=people,dc=example,dc=com");
+        PARK_DN_읽기_거절.set(true);
+        Logger 루트 = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+        ListAppender<ILoggingEvent> 로그 = new ListAppender<>();
+        로그.start();
+        루트.addAppender(로그);
+        try {
+            // when
+            즉시_회수를_건다("park")
+                    // then
+                    .expectStatus().isEqualTo(500)
+                    .expectBody()
+                    .jsonPath("$.detail").isEqualTo("디렉터리에서 직원을 읽지 못했습니다 — 서버 로그를 확인하세요");
+
+            List<ILoggingEvent> 줄들 = List.copyOf(로그.list).stream()
+                    .filter(event -> event.getLevel().isGreaterOrEqual(ch.qos.logback.classic.Level.INFO))
+                    .toList();
+            List<ILoggingEvent> 읽기_실패 = 줄들.stream()
+                    .filter(event -> event.getFormattedMessage().equals("즉시 회수의 디렉터리 읽기가 실패했다"))
+                    .toList();
+            assertThat(읽기_실패).as("읽기 실패 로그는 한 줄").hasSize(1);
+            assertThat(ThrowableProxyUtil.asString(읽기_실패.get(0).getThrowableProxy()))
+                    .contains("NoPermissionException (LDAP 결과 코드 50)");
+            for (ILoggingEvent event : 줄들) {
+                String 본문 = event.getFormattedMessage() + (event.getThrowableProxy() == null ? ""
+                        : ThrowableProxyUtil.asString(event.getThrowableProxy()));
+                assertThat(본문).as("INFO 이상의 줄에 직원 DN 이 없다").doesNotContain("uid=park");
+            }
+        } finally {
+            PARK_DN_읽기_거절.set(false);
+            루트.detachAppender(로그);
+            로그.stop();
+        }
+        assertThat(check("user:park", "member", "group:DEV001")).as("거두지 않았다").isTrue();
+    }
+
+    @Test
+    @Order(6)
+    @DisplayName("엔트리를 지운 퇴사자는 디렉터리에 없음으로 거둔다")
+    void 지운_퇴사자는_디렉터리에_없음으로_거둔다() {
+        // 깨뜨릴 변경: SingleAccountRead 가 DN 읽기의 결과 32(NameNotFoundException)를 삼키지 않고 올리면 202 대신 500 이다
+        // given — park 엔트리는 앞 시험이 지웠고 거절 깃발은 내려져 있다
+        // when
+        SyncRunResponse 시작 = 즉시_회수를_건다("park")
+                .expectStatus().isAccepted()
+                .expectBody(SyncRunResponse.class).returnResult().getResponseBody();
+        SyncRunResponse 끝 = SyncJobClient.기다린다(client, 시작.runId(), Duration.ofMinutes(2));
+
+        // then
+        assertThat(끝.status()).isEqualTo("SUCCEEDED");
+        assertThat(끝.message()).isEqualTo("즉시 회수 — 디렉터리에 없음");
+        assertThat(끝.deletedCount()).isEqualTo(1);
+        assertThat(check("user:park", "member", "group:DEV001")).isFalse();
     }
 }

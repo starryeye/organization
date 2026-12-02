@@ -201,6 +201,25 @@ class ImmediateRevocationUseCaseTest {
     }
 
     @Test
+    @DisplayName("디렉터리가 답하지 않으면 DirectoryReadException 이고 실행 기록이 없다")
+    // 깨뜨릴 변경: 빈 답을 오류로 바꾸는 switchIfEmpty 를 빼면 빈 채로 끝나 202 로 받아들여진다
+    void 디렉터리가_답하지_않으면_DirectoryReadException_이고_실행_기록이_없다() {
+        // given
+        DirectoryAccountSource 말없는_디렉터리 = (employeeId, externalId) -> Mono.empty();
+        ImmediateRevocationUseCase 말없는_유스케이스 = new ImmediateRevocationUseCase(state, 말없는_디렉터리, checker, writer,
+                snapshots, new SyncJobs(runs, lock, Duration.ofSeconds(10), LockObserver.NOOP, Duration.ofMinutes(1),
+                new AuditRecorder(auditLog, AuditObserver.NOOP, Clock.fixed(고정시각, ZoneOffset.UTC))));
+
+        // when & then
+        assertThatThrownBy(() -> 말없는_유스케이스.start(직원, run -> {
+        }).block()).isInstanceOf(DirectoryReadException.class)
+                .hasMessage("디렉터리가 계정 상태를 답하지 않았습니다");
+        assertThat(runs.findRecent(10).collectList().block()).isEmpty();
+        assertThat(lock.acquired.get()).isZero();
+        assertThat(writer.appliedDeltas).isEmpty();
+    }
+
+    @Test
     @DisplayName("막힌 직원의 장부 줄만 지운다")
     // 깨뜨릴 변경: 장부에 없는 소속(qa)까지 지우거나, 후보를 Check 로 거르지 않는다
     void 막힌_직원의_장부_줄만_지운다() {
