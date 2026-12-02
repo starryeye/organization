@@ -1,5 +1,6 @@
 package dev.starryeye.organization.ldap;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
@@ -96,10 +97,10 @@ class LdapDirectoryAccountSourceLeakTest {
         서버들.forEach(서버 -> 서버.shutDown(true));
     }
 
-    /** 루트 로거가 받은 INFO 이상의 줄마다 문구와 예외 본문을 이은 글. */
+    /** 루트 로거가 받은 줄마다 문구와 예외 본문을 이은 글. 모든_수준이 거짓이면 INFO 이상만, 참이면 DEBUG 까지 모두. */
     private List<String> 줄들(boolean 모든_수준) {
         return new ArrayList<>(로그.list).stream()
-                .filter(event -> 모든_수준 || event.getLevel().isGreaterOrEqual(ch.qos.logback.classic.Level.INFO))
+                .filter(event -> 모든_수준 || event.getLevel().isGreaterOrEqual(Level.INFO))
                 .map(event -> event.getFormattedMessage()
                         + (event.getThrowableProxy() == null ? "" : ThrowableProxyUtil.asString(event.getThrowableProxy())))
                 .toList();
@@ -131,7 +132,7 @@ class LdapDirectoryAccountSourceLeakTest {
 
     @Test
     @DisplayName("바쁨 503 의 원인에도 직원 값이 없다")
-    // 깨뜨릴 변경: DirectoryUnavailableException 의 원인을 원래 예외로 두면(JNDI 의 remaining name 에 DN 이 있다) 이 시험이 깨진다
+    // 깨뜨릴 변경: DirectoryUnavailableException 의 원인을 요약 대신 원래 예외로 두면(JNDI 의 remaining name 에 DN 이 있다, 클래스 이름·결과 코드 단언도) 이 시험이 깨진다
     void 바쁨_503_의_원인에도_직원_값이_없다() throws Exception {
         // given — 서버가 base 범위 검색에만 결과 51(BUSY)로 답한다
         var 서버 = 서버(LDIF, new 기본_검색만_거절한다(ResultCode.BUSY));
@@ -141,7 +142,9 @@ class LdapDirectoryAccountSourceLeakTest {
         assertThatThrownBy(() -> source.accountState(직원_ID, 직원_DN).block(Duration.ofSeconds(30)))
                 .isInstanceOf(DirectoryUnavailableException.class)
                 .hasCauseInstanceOf(LdapFailureSummary.class)
-                .satisfies(e -> assertThat(전체_글(e)).doesNotContain(직원_ID));
+                .satisfies(e -> assertThat(전체_글(e)).doesNotContain(직원_ID))
+                .satisfies(e -> assertThat(전체_글(e))
+                        .contains("org.springframework.ldap.ServiceUnavailableException (LDAP 결과 코드 51)"));
         assertThat(줄들(false)).allSatisfy(줄 -> assertThat(줄).doesNotContain(직원_ID));
     }
 
