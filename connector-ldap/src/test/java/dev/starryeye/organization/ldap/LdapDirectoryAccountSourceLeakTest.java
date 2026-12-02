@@ -23,7 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.ldap.core.LdapTemplate;
 import org.springframework.ldap.core.support.LdapContextSource;
@@ -112,10 +112,10 @@ class LdapDirectoryAccountSourceLeakTest {
     }
 
     @ParameterizedTest(name = "DN 다시 읽기가 결과 {0} 으로 거절돼도")
-    @ValueSource(ints = {50, 11, 1})
+    @CsvSource({"50, NoPermissionException", "11, LimitExceededException", "1, UncategorizedLdapException"})
     @DisplayName("DN 다시 읽기가 실패해도 예외와 로그에 직원 값이 없다")
     // 깨뜨릴 변경: 원래 예외를 원인으로 달거나(JNDI 의 remaining name 에 DN 이 있다) 결과 코드를 문구에서 빼면 이 시험이 깨진다
-    void DN_다시_읽기가_실패해도_예외와_로그에_직원_값이_없다(int 결과_코드) throws Exception {
+    void DN_다시_읽기가_실패해도_예외와_로그에_직원_값이_없다(int 결과_코드, String 단순_이름) throws Exception {
         // given — 엔트리는 없고, 서버가 base 범위 검색에만 그 코드로 답한다
         var 서버 = 서버(LDIF, new 기본_검색만_거절한다(ResultCode.valueOf(결과_코드)));
         var source = 원천(서버, Duration.ofSeconds(30), Duration.ofSeconds(10));
@@ -124,7 +124,8 @@ class LdapDirectoryAccountSourceLeakTest {
         assertThatThrownBy(() -> source.accountState(직원_ID, 직원_DN).block(Duration.ofSeconds(30)))
                 .isInstanceOf(DirectoryReadException.class)
                 .satisfies(e -> assertThat(전체_글(e)).doesNotContain(직원_ID))
-                .hasMessageContaining(", LDAP 결과 코드 " + 결과_코드 + ")");
+                .hasMessage("디렉터리에서 직원을 읽지 못했습니다(" + 단순_이름 + ", LDAP 결과 코드 " + 결과_코드 + ")")
+                .satisfies(e -> assertThat(전체_글(e)).contains("(LDAP 결과 코드 " + 결과_코드 + ")"));
         assertThat(줄들(false)).allSatisfy(줄 -> assertThat(줄).doesNotContain(직원_ID));
     }
 
@@ -166,7 +167,7 @@ class LdapDirectoryAccountSourceLeakTest {
         // given — 대역의 호출이 막혀 있다가 인터럽트되면 DN 이 든 예외를 던진다. 주소 상한은 짧다
         var 대역 = new 막혔다가_실패한다();
         var source = new LdapDirectoryAccountSource(Collections.singletonList((LdapTemplate) null), 대역,
-                Duration.ofSeconds(5), Duration.ofMillis(30));
+                Duration.ofSeconds(10), Duration.ofSeconds(1));
 
         // when
         assertThatThrownBy(() -> source.accountState(직원_ID, 직원_DN).block(Duration.ofSeconds(30)))
