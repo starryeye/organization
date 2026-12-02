@@ -129,8 +129,8 @@ class LdapDirectoryAccountSourceTest {
         // when, then
         assertThatThrownBy(() -> source.accountState("kim", KIM_DN).block(Duration.ofSeconds(30)))
                 .isInstanceOf(DirectoryReadException.class)
-                .hasMessageNotContaining("kim")
-                .hasCauseInstanceOf(org.springframework.ldap.AuthenticationException.class);
+                .hasMessage("디렉터리에서 직원을 읽지 못했습니다(AuthenticationException, LDAP 결과 코드 49)")
+                .hasCauseInstanceOf(LdapFailureSummary.class);
         assertThat(B바인드.횟수()).as("인증 실패는 다음 주소로 넘기지 않는다").isZero();
     }
 
@@ -200,7 +200,8 @@ class LdapDirectoryAccountSourceTest {
         // when, then
         assertThatThrownBy(() -> source.accountState("kim", KIM_DN).block(Duration.ofSeconds(30)))
                 .isInstanceOf(DirectoryReadException.class)
-                .hasCauseInstanceOf(org.springframework.ldap.NameNotFoundException.class);
+                .hasMessage("디렉터리에서 직원을 읽지 못했습니다(NameNotFoundException, LDAP 결과 코드 32)")
+                .hasCauseInstanceOf(LdapFailureSummary.class);
     }
 
     private static LdapProperties 설정(List<String> 주소들) {
