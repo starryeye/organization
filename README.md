@@ -139,7 +139,7 @@ docker compose up -d
 아래 예의 `TOKEN=$(curl … | jq -r .access_token)` 줄은 `jq` 로 응답 JSON 에서 토큰을 꺼낸다 — `jq` 가 없으면 응답의
 `access_token` 값을 손으로 옮긴다.
 
-`docker-compose.yml`은 OpenFGA, DynamoDB Local, (수동 검증용) OpenLDAP을 띄운다. 로컬 `application.yml` 은
+`docker-compose.yml`은 OpenFGA, DynamoDB Local, (손으로 훑어 보는 용도의) OpenLDAP을 띄운다. 로컬 `application.yml` 은
 `openfga.create-store: true` 라 app-ldap을 띄우면 시작 시점에 OpenFGA store를 만들고 인가 모델을 쓴다(모델은 최신과 내용이 다를 때만 쓴다).
 두 앱은 app-auth 없이도 뜬다 — 키 목록은 첫 토큰을 볼 때 받는다. 그때 app-auth 가 없으면 503 이다.
 
@@ -1731,8 +1731,8 @@ sum(increase(scim_writes_unsourced_total[1h])) > 0
 않는다. **대신 브랜치를 머지하기 전에는 `scaleTest` 까지 반드시 돌린다** — CI 가 아직 없어 이 약속이 규모
 테스트가 도는 유일한 자리다. 새 규모 테스트를 만들면 클래스에 `@ScaleTest` 를 붙인다.
 
-Docker가 필요하다. DynamoDB Local과 OpenFGA는 Testcontainers로, LDAP은 UnboundID 임베디드
-서버로 띄운다. `app-ldap`의 `LdapSyncEndToEndTest`는 이 셋을 모두 띄운 뒤 관리 API를 통해서만
+Docker가 필요하다. DynamoDB Local과 OpenFGA는 Testcontainers로, LDAP은 대부분 UnboundID 임베디드
+서버로 띄운다(서버의 의미가 결과를 바꾸는 계약 시험·규모 시험만 실제 OpenLDAP 컨테이너). `app-ldap`의 `LdapSyncEndToEndTest`는 이 셋을 모두 띄운 뒤 관리 API를 통해서만
 시스템을 구동해, LDAP → 도메인 → 튜플 → OpenFGA/DynamoDB 전 구간이 실제로 이어지는지 확인한다 —
 개별 모듈 단위 테스트가 전부 통과해도 결선이 틀리면 아무것도 동작하지 않기 때문이다.
 `app-scim`의 `ScimEndToEndTest`도 같은 방식으로, SCIM 요청을 HTTP로 실제 보내 롤업·비활성화·

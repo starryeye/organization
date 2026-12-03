@@ -1,6 +1,6 @@
 # LDAP 동기화
 
-> 기준 커밋: 2cf7d78 (revocation-followup, main 에 머지됨). 코드가 바뀌면 이 문서도 함께 고친다.
+> 기준 커밋: 224d3c9 (real-openldap, main 에 머지됨). 코드가 바뀌면 이 문서도 함께 고친다.
 > 읽기 전에: [개요](01-개요.md), [용어집](02-용어집.md), [데이터 모델 — 스냅샷 포인터](04-데이터-모델.md#스냅샷-포인터)
 
 이 문서는 app-ldap 의 [동기화](02-용어집.md#동기화) [회차](02-용어집.md#회차) 하나를 처음부터 끝까지 따라간다. LDAP 을 어떻게 읽는지, 읽은 것을 어떻게 [튜플](02-용어집.md#튜플)로 바꾸는지, 무엇을 쓰고 지울지를 어떻게 정하는지, OpenFGA 에 어떤 순서로 쓰는지, 무엇을 DynamoDB 에 남기는지, 그리고 회차가 끝날 수 있는 모든 길을 다룬다.
@@ -372,7 +372,7 @@ groupOfNames 에서 조직이 하나라도 있고 `member` 값이 하나라도 �
 | `NoPermissionException` | 50 — 권한 없음 |
 | `NameNotFoundException` | 32 — 없는 이름(검색 베이스 오타) |
 | `InvalidNameException` | 34 — DN 문법 |
-| `SizeLimitExceededException` | 4 — 크기 한도 |
+| `SizeLimitExceededException` | 4 — 크기 한도. OpenLDAP 은 관리자가 아닌 서비스 계정에 기본 한도(500)를 건다 — 페이징 합계가 이 한도에 묶이므로 직원이 500명을 넘으면 매 회차가 이 실패다. 그 계정에 `size.prtotal=unlimited` 한도 줄이 있어야 한다([11 — 1.4](11-운영.md#14-app-ldap--ldap), [12 — 4.10](12-장애와-복구.md#410-모든-회차가-크기-한도결과-코드-4로-실패한다--openldap-서비스-계정)) |
 | `InvalidSearchFilterException` | 보내기 전에 JNDI 가 거절한 필터 문법 |
 
 그 밖은 — 모르는 종류까지 — 일시 장애로 보고 재시도한다. 연결 끊김, 서버 busy·unavailable, 응답 시간 초과, `IncompleteAttributeReadException` 이 여기 든다.
