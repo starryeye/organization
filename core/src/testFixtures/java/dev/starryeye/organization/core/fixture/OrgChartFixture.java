@@ -30,6 +30,11 @@ public final class OrgChartFixture {
     private record 가지설계(String prefix, String 이름,
                         int l3, int l3직속, int l4, int l4직속,
                         int l5, int l5직속, int l6, int l6직속) {
+
+        /** 층마다 조직 수만 k 배로 늘린다. 직속 인원은 그대로다 — 조직 하나의 모양은 변하지 않는다. */
+        가지설계 배수(int k) {
+            return new 가지설계(prefix, 이름, l3 * k, l3직속, l4 * k, l4직속, l5 * k, l5직속, l6 * k, l6직속);
+        }
     }
 
     private static final List<가지설계> 가지들 = List.of(
@@ -55,8 +60,8 @@ public final class OrgChartFixture {
      */
     private static final int 대형조직직속 = 1_600;
     private static final int 빈조직수 = 5;
-    /** 전체 직원의 약 3%. 깊이가 다른 두 부문에 걸친다. */
-    private static final int 겸직수 = 166;
+    /** 배수 1 일 때 전체 직원의 약 3%. 깊이가 다른 두 부문에 걸친다. 배수 k 에서는 k 배다. */
+    private static final int 기본겸직수 = 166;
     /** 겸직에 쓰지 않고 남겨 두는 앞번호 — 소속이 하나뿐인 대표 직원 자리다. */
     private static final int 겸직_시작번호 = 5;
 
@@ -64,11 +69,42 @@ public final class OrgChartFixture {
     private final Map<String, List<MemberRef>> members = new LinkedHashMap<>();
     private final Map<String, String> 조직명 = new LinkedHashMap<>();
 
-    private OrgChartFixture() {
+    /**
+     * 직원이 100,000명 이상이 되는 가장 작은 배수. 직원 = 1,658 + 4,466k 이므로 k = 23 이다
+     * (22 에서 99,910명, 23 에서 104,376명). 이 값은 시험이 못박는다.
+     */
+    public static final int 십만명_배수 = 23;
+
+    /** 층별 조직 수의 배수. 직속 인원·대형 조직·빈 조직·회사/부문 직속은 배수와 무관하다. */
+    private final int 배수;
+    private final int 겸직수;
+
+    private OrgChartFixture(int 배수) {
+        this.배수 = 배수;
+        this.겸직수 = 기본겸직수 * 배수;
     }
 
+    /** 직원 약 6천 명. {@link #배수(int) 배수(1)} 이며, 결과는 한 바이트도 바뀌지 않아야 한다. */
     public static OrgChart 오천명() {
-        return new OrgChartFixture().build();
+        return 배수(1);
+    }
+
+    /** 직원 약 10만 명 — 실제 규모(10만 명+)로 읽기 경로를 시험할 때 쓴다. */
+    public static OrgChart 십만명() {
+        return 배수(십만명_배수);
+    }
+
+    /**
+     * 층마다 조직 수와 겸직 수를 k 배로 늘린 조직도. 같은 모양(깊이 분포·겸직·대형 조직·빈 조직)이
+     * 더 넓게 퍼진다. 랜드마크 코드는 k 와 무관하게 같다.
+     *
+     * @throws IllegalArgumentException k 가 1 미만일 때
+     */
+    public static OrgChart 배수(int k) {
+        if (k < 1) {
+            throw new IllegalArgumentException("배수는 1 이상이어야 합니다: " + k);
+        }
+        return new OrgChartFixture(k).build();
     }
 
     private OrgChart build() {
@@ -76,7 +112,7 @@ public final class OrgChartFixture {
         Map<String, List<String>> 부문별말단직원 = new LinkedHashMap<>();
 
         for (가지설계 설계 : 가지들) {
-            부문코드.add(가지를_만든다(설계, 부문별말단직원));
+            부문코드.add(가지를_만든다(설계.배수(배수), 부문별말단직원));
         }
 
         // "전사공통TF" 가 아니라 "제1공장" 이다. 이름이 모델을 정확히 말해야 한다 —
