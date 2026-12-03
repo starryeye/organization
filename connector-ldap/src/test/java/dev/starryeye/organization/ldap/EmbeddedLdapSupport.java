@@ -14,7 +14,7 @@ import java.util.List;
 
 /**
  * UnboundID in-memory LDAP 서버. 도커 없이 밀리초 단위로 뜬다.
- * 로컬에서 실제 OpenLDAP 으로 확인하는 것은 docker-compose 쪽 몫이다.
+ * 서버 의미(스키마·한도·페이징)를 실제 OpenLDAP 으로 확인하는 계약 시험은 {@code OpenLdap*Test}(픽스처 {@code OpenLdapContainer})에 있다.
  */
 public abstract class EmbeddedLdapSupport {
 
