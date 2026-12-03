@@ -19,7 +19,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 두 전략의 읽기가 실제 OpenLDAP 에서 임베디드 서버와 같은 그림을 내는지 본다(설계 2026-12-03 §5 C1·C2·C3·C7).
+ * 두 전략의 읽기가 실제 OpenLDAP 에서 임베디드 서버와 같은 그림을 내는지 본다(설계 2026-12-03 §5 C1·C2·C3. C7 은 {@code OpenLdapHiddenLockAttributeTest} 다).
  * 임베디드 서버는 관대해서 쪽마다 새 커넥션 같은 결함을 가렸다(2026-09-07, bae27c6) — 같은 시드를 두 서버에 넣고 그림을 견준다.
  *
  * <p>시드는 두 트리다. groupOfNames 트리({@code ou=people}·{@code ou=groups})와 DIT 트리({@code ou=company})가 서로의 검색 베이스 밖에 있다.
